@@ -3,7 +3,15 @@
  */
 
 (() => {
-  const { ROLES, RECOMMENDED_PROMPTS, DIRECTORY, searchLocalKB, buildSystemPrompt } = window.HUST_DATA;
+  const {
+    ROLES,
+    RECOMMENDED_PROMPTS,
+    DIRECTORY,
+    CAMPUS_BUILDINGS,
+    ACADEMIC_CALENDAR,
+    searchLocalKB,
+    buildSystemPrompt
+  } = window.HUST_DATA;
   const LOCAL_CONFIG = window.HUST_LOCAL_CONFIG || {};
 
   const STORAGE_KEYS = {
@@ -19,6 +27,8 @@
     activeChatId: null,
     role: "student",
     category: "all",
+    calendarFilter: "all",
+    selectedBuildingId: "shute",
     pendingFiles: [],
     isGenerating: false,
     streamAbortToken: 0,
@@ -26,7 +36,7 @@
       mode: LOCAL_CONFIG.mode || (LOCAL_CONFIG.geminiApiKey ? "gemini" : "local"), // "gemini" | "local" | "api"
       geminiModel: LOCAL_CONFIG.geminiModel || "gemini-flash-latest",
       geminiApiKey: LOCAL_CONFIG.geminiApiKey || "",
-      apiEndpoint: "",
+      apiEndpoint: LOCAL_CONFIG.apiEndpoint || "",
       streamEffect: true
     }
   };
@@ -65,6 +75,25 @@
     sendBtn: document.getElementById("sendBtn"),
     voiceBtn: document.getElementById("voiceBtn"),
 
+    openCampusMapBtn: document.getElementById("openCampusMapBtn"),
+    campusMapModal: document.getElementById("campusMapModal"),
+    campusSvgMap: document.getElementById("campusSvgMap"),
+    mapDetailPanel: document.getElementById("mapDetailPanel"),
+
+    openCalendarBtn: document.getElementById("openCalendarBtn"),
+    calendarModal: document.getElementById("calendarModal"),
+    calendarFilters: document.getElementById("calendarFilters"),
+    calendarList: document.getElementById("calendarList"),
+
+    openKbBtn: document.getElementById("openKbBtn"),
+    kbModal: document.getElementById("kbModal"),
+    kbStatusSummary: document.getElementById("kbStatusSummary"),
+    kbFileInput: document.getElementById("kbFileInput"),
+    kbUploadBtn: document.getElementById("kbUploadBtn"),
+    kbReindexBtn: document.getElementById("kbReindexBtn"),
+    kbOfflineNotice: document.getElementById("kbOfflineNotice"),
+    kbDocList: document.getElementById("kbDocList"),
+
     openDirectoryBtn: document.getElementById("openDirectoryBtn"),
     directoryModal: document.getElementById("directoryModal"),
     directorySearch: document.getElementById("directorySearch"),
@@ -96,6 +125,8 @@
     renderHistory();
     renderPromptCards();
     renderDirectory("");
+    renderCampusMapDetail(state.selectedBuildingId);
+    renderCalendar();
     renderActiveChat();
     bindEvents();
   }
@@ -112,8 +143,12 @@
       }
       const savedSettings = JSON.parse(localStorage.getItem(STORAGE_KEYS.SETTINGS) || "{}");
       state.settings = { ...state.settings, ...savedSettings };
-      // 若本機 config.local.js 提供了金鑰而使用者尚未在瀏覽器另行設定，優先套用本機金鑰
-      if (!state.settings.geminiApiKey && LOCAL_CONFIG.geminiApiKey) {
+
+      // 透過 Node.js 後端開啟時，預設優先切換至安全後端代理 + RAG 模式（不暴露金鑰）
+      if (LOCAL_CONFIG.backendManaged && !savedSettings.mode) {
+        state.settings.mode = "api";
+        state.settings.apiEndpoint = LOCAL_CONFIG.apiEndpoint || "/api/chat";
+      } else if (!state.settings.geminiApiKey && LOCAL_CONFIG.geminiApiKey) {
         state.settings.geminiApiKey = LOCAL_CONFIG.geminiApiKey;
         if (!savedSettings.mode) {
           state.settings.mode = LOCAL_CONFIG.mode || "gemini";
@@ -264,6 +299,67 @@
     // 檔案上傳（點擊按鈕、拖曳至提問框、貼上圖片）
     setupFileUpload();
 
+    // 彈窗：校園導覽地圖
+    el.openCampusMapBtn.addEventListener("click", () => {
+      toggleSidebar(false);
+      renderCampusMapDetail(state.selectedBuildingId);
+      openModal(el.campusMapModal);
+    });
+
+    el.campusSvgMap.addEventListener("click", (e) => {
+      const node = e.target.closest(".map-node");
+      if (!node) return;
+      renderCampusMapDetail(node.dataset.building);
+    });
+
+    el.campusSvgMap.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        const node = e.target.closest(".map-node");
+        if (!node) return;
+        e.preventDefault();
+        renderCampusMapDetail(node.dataset.building);
+      }
+    });
+
+    // 彈窗：學期行事曆倒數
+    el.openCalendarBtn.addEventListener("click", () => {
+      toggleSidebar(false);
+      renderCalendar();
+      openModal(el.calendarModal);
+    });
+
+    el.calendarFilters.addEventListener("click", (e) => {
+      const tab = e.target.closest("[data-cal-filter]");
+      if (!tab) return;
+      state.calendarFilter = tab.dataset.calFilter;
+      el.calendarFilters.querySelectorAll("[data-cal-filter]").forEach((t) => {
+        t.classList.toggle("active", t === tab);
+      });
+      renderCalendar();
+    });
+
+    // 彈窗：校內 RAG 知識庫管理
+    el.openKbBtn.addEventListener("click", () => {
+      toggleSidebar(false);
+      openModal(el.kbModal);
+      loadKbDocuments();
+    });
+
+    el.kbUploadBtn.addEventListener("click", () => {
+      el.kbFileInput.click();
+    });
+
+    el.kbFileInput.addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      el.kbFileInput.value = "";
+      if (!file) return;
+      await uploadKbDocument(file);
+    });
+
+    el.kbReindexBtn.addEventListener("click", async () => {
+      await reindexKbDocuments();
+    });
+
     // 彈窗：分機速查
     el.openDirectoryBtn.addEventListener("click", () => {
       toggleSidebar(false);
@@ -333,7 +429,15 @@
       });
     });
 
-    [el.directoryModal, el.settingsModal].forEach((modal) => {
+    const allModals = [
+      el.campusMapModal,
+      el.calendarModal,
+      el.kbModal,
+      el.directoryModal,
+      el.settingsModal
+    ];
+
+    allModals.forEach((modal) => {
       modal.addEventListener("click", (e) => {
         if (e.target === modal) closeModal(modal);
       });
@@ -341,8 +445,7 @@
 
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
-        closeModal(el.directoryModal);
-        closeModal(el.settingsModal);
+        allModals.forEach(closeModal);
         toggleSidebar(false);
       }
     });
@@ -365,7 +468,9 @@
   }
 
   function applySettingsUI() {
-    if (state.settings.mode === "gemini") {
+    if (state.settings.mode === "api" && state.settings.apiEndpoint === "/api/chat") {
+      el.engineStatusText.textContent = "後端安全代理 + RAG";
+    } else if (state.settings.mode === "gemini") {
       el.engineStatusText.textContent = `Google AI (${state.settings.geminiModel || "gemini-flash-latest"})`;
     } else if (state.settings.mode === "api") {
       el.engineStatusText.textContent = "自訂 API 串接模式";
@@ -603,6 +708,7 @@
         sender: "ai",
         text: reply.answer,
         sources: reply.sources || [],
+        ragChunks: reply.ragChunks || [],
         followUps: reply.followUps || [],
         feedback: null,
         time: formatTime(new Date())
@@ -670,6 +776,7 @@
       return {
         answer: data.answer || data.reply || "（API 未回傳有效文字內容）",
         sources: Array.isArray(data.sources) ? data.sources : ["校內 API"],
+        ragChunks: Array.isArray(data.ragChunks) ? data.ragChunks : [],
         followUps: Array.isArray(data.followUps) ? data.followUps : []
       };
     }
@@ -870,6 +977,26 @@
       bubble.appendChild(textNode);
     }
 
+    // 可展開的 RAG 檢索校內規章片段
+    if (msg.sender === "ai" && Array.isArray(msg.ragChunks) && msg.ragChunks.length > 0) {
+      const details = document.createElement("details");
+      details.className = "rag-citations";
+      details.innerHTML = `<summary>📚 檢索到的校內文件依據（共 ${msg.ragChunks.length} 段，點此展開）</summary>`;
+      const list = document.createElement("div");
+      list.className = "rag-cite-list";
+      for (const ch of msg.ragChunks) {
+        const item = document.createElement("div");
+        item.className = "rag-cite-item";
+        item.innerHTML = `
+          <div class="rag-cite-head">${escapeHTML(ch.fileName)} ｜ ${escapeHTML(ch.section)}</div>
+          <div class="rag-cite-excerpt">${escapeHTML(ch.excerpt || ch.content || "")}</div>
+        `;
+        list.appendChild(item);
+      }
+      details.appendChild(list);
+      bubble.appendChild(details);
+    }
+
     // 來源標註
     if (msg.sender === "ai" && msg.sources && msg.sources.length > 0) {
       const sourceWrap = document.createElement("div");
@@ -1036,6 +1163,13 @@
       const line = lines[i].trim();
 
       if (!line) {
+        i++;
+        continue;
+      }
+
+      // 水平分隔線 ---
+      if (/^[-*_]{3,}$/.test(line)) {
+        html.push("<hr />");
         i++;
         continue;
       }
@@ -1263,6 +1397,195 @@
     if (bytes < 1024) return `${bytes} B`;
     if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
+  // =========================================================================
+  // 校園導覽地圖、行事曆倒數與校內 RAG 知識庫管理
+  // =========================================================================
+  function renderCampusMapDetail(buildingId) {
+    const building =
+      CAMPUS_BUILDINGS.find((b) => b.id === buildingId) || CAMPUS_BUILDINGS[0];
+    if (!building) return;
+
+    state.selectedBuildingId = building.id;
+    el.campusSvgMap.querySelectorAll(".map-node").forEach((n) => {
+      n.classList.toggle("active", n.dataset.building === building.id);
+    });
+
+    const unitsHtml = building.units.map((u) => `<li>${escapeHTML(u)}</li>`).join("");
+    el.mapDetailPanel.innerHTML = `
+      <span class="map-detail-tag">${escapeHTML(building.tag)}</span>
+      <h4>${escapeHTML(building.name)}</h4>
+      <p>${escapeHTML(building.desc)}</p>
+      <ul class="map-unit-list">${unitsHtml}</ul>
+      <button type="button" class="btn-primary" id="askBuildingAiBtn">向 AI 詢問此地點相關資訊 →</button>
+    `;
+
+    el.mapDetailPanel.querySelector("#askBuildingAiBtn").addEventListener("click", () => {
+      closeModal(el.campusMapModal);
+      handleSendMessage(building.askPrompt);
+    });
+  }
+
+  function renderCalendar() {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    const items = ACADEMIC_CALENDAR.filter(
+      (ev) => state.calendarFilter === "all" || ev.category === state.calendarFilter
+    ).sort((a, b) => new Date(a.date) - new Date(b.date));
+
+    el.calendarList.innerHTML = "";
+    for (const ev of items) {
+      const target = new Date(`${ev.date}T00:00:00`);
+      const diffDays = Math.round((target - today) / (1000 * 60 * 60 * 24));
+      const month = `${target.getMonth() + 1}月`;
+      const day = String(target.getDate()).padStart(2, "0");
+
+      let badgeText = "";
+      let badgeClass = "cal-countdown";
+      if (diffDays === 0) {
+        badgeText = "就是今天";
+        badgeClass += " soon";
+      } else if (diffDays > 0) {
+        badgeText = `倒數 ${diffDays} 天`;
+        if (diffDays <= 14) badgeClass += " soon";
+      } else {
+        badgeText = `已過 ${Math.abs(diffDays)} 天`;
+        badgeClass += " past";
+      }
+
+      const row = document.createElement("div");
+      row.className = "cal-item";
+      row.innerHTML = `
+        <div class="cal-left">
+          <div class="cal-date-box">
+            <span class="cal-date-month">${escapeHTML(month)}</span>
+            <span class="cal-date-day">${escapeHTML(day)}</span>
+          </div>
+          <div>
+            <div class="cal-title">${escapeHTML(ev.title)}</div>
+            <div class="cal-meta">${escapeHTML(ev.date)} ｜ ${escapeHTML(ev.unit)}</div>
+            <div class="cal-desc">${escapeHTML(ev.desc)}</div>
+          </div>
+        </div>
+        <div class="cal-right">
+          <span class="${badgeClass}">${escapeHTML(badgeText)}</span>
+          <button type="button" class="followup-btn">問 AI 辦理方式</button>
+        </div>
+      `;
+
+      row.querySelector(".followup-btn").addEventListener("click", () => {
+        closeModal(el.calendarModal);
+        handleSendMessage(ev.askPrompt);
+      });
+
+      el.calendarList.appendChild(row);
+    }
+  }
+
+  function resolveBackendBase() {
+    if (window.location.protocol === "http:" || window.location.protocol === "https:") {
+      return "";
+    }
+    return null;
+  }
+
+  async function loadKbDocuments() {
+    const base = resolveBackendBase();
+    if (base === null) {
+      el.kbOfflineNotice.hidden = false;
+      el.kbUploadBtn.disabled = true;
+      el.kbReindexBtn.disabled = true;
+      el.kbDocList.innerHTML = `<div class="history-empty">啟動本機後端伺服器（npm start）後，即可在此檢視與上傳校內 RAG 文件。</div>`;
+      return;
+    }
+
+    try {
+      const res = await fetch(`${base}/api/kb/docs`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      el.kbOfflineNotice.hidden = true;
+      el.kbUploadBtn.disabled = false;
+      el.kbReindexBtn.disabled = false;
+      renderKbList(data.documents || [], data.stats || {});
+    } catch {
+      el.kbOfflineNotice.hidden = false;
+      el.kbUploadBtn.disabled = true;
+      el.kbReindexBtn.disabled = true;
+      el.kbDocList.innerHTML = `<div class="history-empty">尚未偵測到執行中的校內後端 API 伺服器。</div>`;
+    }
+  }
+
+  function renderKbList(docs, stats) {
+    el.kbStatusSummary.textContent = `已索引 ${stats.documentCount || 0} 份校內文件、共 ${stats.chunkCount || 0} 個語意檢索段落。`;
+    el.kbDocList.innerHTML = "";
+    if (docs.length === 0) {
+      el.kbDocList.innerHTML = `<div class="history-empty">目前 docs/ 尚無文件，請點上方按鈕上傳 .md、.txt 或 .pdf。</div>`;
+      return;
+    }
+
+    for (const doc of docs) {
+      const row = document.createElement("div");
+      row.className = "kb-doc-item";
+      row.innerHTML = `
+        <div class="kb-doc-left">
+          <div class="att-badge">${escapeHTML(doc.ext)}</div>
+          <div>
+            <div class="kb-doc-name">${escapeHTML(doc.fileName)}</div>
+            <div class="kb-doc-meta">${formatFileSize(doc.sizeBytes)} ｜ ${doc.chunkCount} 個分段</div>
+          </div>
+        </div>
+        <button type="button" class="text-btn" title="移除此文件">移除</button>
+      `;
+
+      row.querySelector("button").addEventListener("click", async () => {
+        if (!window.confirm(`確定要從知識庫移除「${doc.fileName}」嗎？`)) return;
+        try {
+          const res = await fetch(`/api/kb/docs/${encodeURIComponent(doc.fileName)}`, {
+            method: "DELETE"
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+          renderKbList(data.documents || [], data.stats || {});
+          showToast(`已移除 ${doc.fileName}`);
+        } catch (err) {
+          showToast(`移除失敗：${err.message}`);
+        }
+      });
+
+      el.kbDocList.appendChild(row);
+    }
+  }
+
+  async function uploadKbDocument(file) {
+    try {
+      const contentBase64 = await readFileAsDataURL(file);
+      showToast(`正在上傳並建立「${file.name}」索引…`);
+      const res = await fetch("/api/kb/upload", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fileName: file.name, contentBase64 })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      renderKbList(data.documents || [], data.stats || {});
+      showToast(`已成功納入 RAG 知識庫：${data.fileName}`);
+    } catch (err) {
+      showToast(`上傳失敗：${err.message}`);
+    }
+  }
+
+  async function reindexKbDocuments() {
+    try {
+      const res = await fetch("/api/kb/reindex", { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      renderKbList(data.documents || [], data.stats || {});
+      showToast(`索引更新完成（共 ${data.stats.chunkCount} 段）`);
+    } catch (err) {
+      showToast(`重建索引失敗：${err.message}`);
+    }
   }
 
   // =========================================================================

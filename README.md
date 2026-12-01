@@ -1,44 +1,54 @@
-# 修平科技大學校園 AI 問答系統（HUST AI Prototype）
+# 修平科技大學校園 AI 問答系統（HUST Campus AI v2.0）
 
-以純 HTML / CSS / JavaScript 建置的修平科技大學校園 AI 智慧問答系統前端雛型，無需安裝套件即可直接於瀏覽器開啟展示，並預留未來串接真實 LLM / RAG 後端 API 的介面。
+專為 **修平科技大學（HUST）** 設計的校園 AI 智慧問答系統，結合 **Node.js 後端安全代理**、**校內規章 RAG 文件檢索（支援 `.md` / `.txt` / `.pdf`）**、**Google AI（Gemini）多模態對話**，以及 **互動校園導覽地圖** 與 **學期行事曆倒數** 功能。
 
-## 檔案說明
+## 功能特色
 
-- `index.html`：主介面架構（側邊欄導覽、身分切換、歡迎頁、對話區、處室分機速查與 AI 引擎設定彈窗）
-- `styles.css`：修平深藍金視覺風格、深色／淺色主題切換與響應式設計
-- `knowledge.js`：內建修平科技大學示範知識庫（交通公車、學院系所、註冊組與生輔組分機、宿舍、學貸、圖資系統）與檢索邏輯
-- `app.js`：多對話歷史管理、打字機流式回覆、中文語音輸入、檔案上傳（點選／拖曳／貼上截圖）與自訂 API 串接
+- **後端安全代理隱藏 API Key**：將 `GEMINI_API_KEY` 保管於伺服器端 `.env`，絕不外洩至瀏覽器或公開 Git 倉庫。
+- **校內規章 RAG 檢索與管理**：自動索引 `docs/` 內的 Markdown、純文字與 PDF 文件，回答時附上可展開的校內文件引用依據，並可透過網頁直接上傳新規章與即時重建索引。
+- **多模態提問與檔案上傳**：支援文字、中文語音輸入，以及點選／拖曳／貼上圖片、PDF、純文字檔交由 AI 解析。
+- **修平校園互動導覽地圖**：點選 SVG 校區建築（樹德樓、松月樓、圖書資訊處、工程實習大樓、霽月樓宿舍等）查看單位與分機，一鍵帶入 AI 提問。
+- **學期行事曆與日程倒數**：依目前日期自動計算選課、學貸減免、期末考與假期倒數天數，支援分類篩選。
+- **多身分視角與深淺主題**：支援「在校生／新生與家長／教職員」切換、處室分機即時搜尋、深色／淺色模式與手機響應式設計。
 
-## 使用方式
+## 快速啟動（建議：後端安全代理 + RAG 模式）
 
-1. 複製 `config.local.example.js` 為 `config.local.js`，填入你的 Google AI API Key（或直接開啟網頁後於左側 **「AI 引擎與設定」** 貼上金鑰）。
-2. 直接以瀏覽器開啟 `index.html` 即可體驗 **Google AI（Gemini）多輪對話與圖片／PDF／純文字檔解析**。
+```powershell
+# 1. 安裝套件（PDF 解析用）
+npm install
 
-> 注意：`config.local.js` 已加入 `.gitignore`，不會被提交到公開 Git 倉庫。
+# 2. 建立環境設定檔並填入你的 Google AI API Key
+Copy-Item .env.example .env
 
-## 後端 API 串接格式（預留）
-
-點擊左側 **「AI 引擎與設定」** 可切換為「自訂後端 API 模式」，系統將以 `POST JSON` 傳送：
-
-```json
-{
-  "message": "使用者提問內容",
-  "role": "student",
-  "attachments": [
-    { "name": "檔名", "type": "MIME", "size": 1234, "textContent": null, "dataUrl": null }
-  ],
-  "history": [
-    { "role": "user", "content": "..." }
-  ]
-}
+# 3. 啟動伺服器
+npm start
 ```
 
-預期回傳 JSON 格式：
+開啟瀏覽器前往 `http://localhost:3000` 即可使用完整系統。
 
-```json
-{
-  "answer": "AI 回覆內容（支援 Markdown）",
-  "sources": ["教務處註冊組"],
-  "followUps": ["延伸追問 1", "延伸追問 2"]
-}
+> 純靜態展示模式：亦可直接雙擊開啟 `index.html`（離線知識庫或於設定彈窗自填 Google AI API Key）。
+
+## 執行自動化測試
+
+```powershell
+npm test
 ```
+
+## 專案目錄結構
+
+- `server/index.js`：Node.js HTTP 伺服器、靜態白名單服務與 Google AI 安全代理 API
+- `server/rag.js`：校內 `.md` / `.txt` / `.pdf` 文件分塊與中英混合 BM25/TF-IDF 檢索模組
+- `docs/`：修平科技大學校內規章與指引文件（RAG 知識庫來源）
+- `index.html` / `styles.css` / `app.js` / `knowledge.js`：前端介面、互動校園地圖、行事曆與多模態對話系統
+- `tests/`：RAG 檢索單元測試與後端 HTTP API 整合測試
+
+## 後端 API 一覽
+
+| 方法與路徑 | 說明 |
+| --- | --- |
+| `GET /api/health` | 檢查伺服器狀態、金鑰設定與 RAG 索引統計 |
+| `POST /api/chat` | RAG 檢索 + Google AI（Gemini）安全代理問答 |
+| `GET /api/kb/docs` | 取得已索引之校內知識庫文件清單 |
+| `POST /api/kb/upload` | 上傳新 `.md` / `.txt` / `.pdf` 至 `docs/` 並立即重建索引 |
+| `POST /api/kb/reindex` | 重新掃描 `docs/` 重建索引 |
+| `DELETE /api/kb/docs/:name` | 移除指定知識庫文件並重建索引 |

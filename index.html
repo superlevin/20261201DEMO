@@ -75,6 +75,18 @@
       <!-- 校園快捷工具 -->
       <div class="sidebar-footer">
         <div class="quick-tools">
+          <button class="tool-btn" id="openCampusMapBtn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg>
+            <span>校園導覽地圖</span>
+          </button>
+          <button class="tool-btn" id="openCalendarBtn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+            <span>學期行事曆倒數</span>
+          </button>
+          <button class="tool-btn" id="openKbBtn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+            <span>校內 RAG 知識庫</span>
+          </button>
           <button class="tool-btn" id="openDirectoryBtn">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
             <span>處室分機速查</span>
@@ -207,6 +219,130 @@
         </div>
       </footer>
     </main>
+  </div>
+
+  <!-- 彈窗：修平校園互動導覽地圖 -->
+  <div class="modal-overlay" id="campusMapModal" hidden role="dialog" aria-modal="true" aria-labelledby="campusMapTitle">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <div>
+          <h3 id="campusMapTitle">修平科技大學・校園空間互動導覽</h3>
+          <p class="modal-sub">點選地圖建築標記可查看進駐單位、服務項目並一鍵詢問 AI（大里區工業路 11 號示意配置）</p>
+        </div>
+        <button class="icon-btn" data-close-modal="campusMapModal" aria-label="關閉視窗">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="modal-body campus-map-layout">
+        <div class="map-canvas-wrap">
+          <svg class="campus-svg" id="campusSvgMap" viewBox="0 0 600 390" role="img" aria-label="修平科技大學校園導覽示意圖">
+            <!-- 校區草地底圖與道路 -->
+            <rect x="0" y="0" width="600" height="390" rx="14" class="map-bg" />
+            <rect x="0" y="334" width="600" height="38" class="map-road" />
+            <text x="300" y="358" text-anchor="middle" class="map-road-label">大里區工業路 11 號（公車 284 / 280 / 158 站牌）</text>
+            <!-- 校內林蔭大道 -->
+            <path d="M300 334 L300 185 M125 220 L485 220 M300 185 L300 95" class="map-path" />
+            <!-- 運動場跑道 -->
+            <rect x="422" y="28" width="148" height="86" rx="38" class="map-field" />
+            <rect x="438" y="42" width="116" height="58" rx="26" class="map-field-inner" />
+
+            <!-- 互動建築群組 -->
+            <g class="map-node" data-building="gate" tabindex="0">
+              <rect x="242" y="294" width="116" height="34" rx="8" class="node-box accent" />
+              <text x="300" y="316" text-anchor="middle" class="node-label">校門與公車站</text>
+            </g>
+            <g class="map-node active" data-building="shute" tabindex="0">
+              <rect x="225" y="196" width="150" height="56" rx="10" class="node-box" />
+              <text x="300" y="220" text-anchor="middle" class="node-label">樹德樓</text>
+              <text x="300" y="238" text-anchor="middle" class="node-sub">行政・教務・學務</text>
+            </g>
+            <g class="map-node" data-building="songyue" tabindex="0">
+              <rect x="48" y="194" width="136" height="56" rx="10" class="node-box" />
+              <text x="116" y="218" text-anchor="middle" class="node-label">松月樓</text>
+              <text x="116" y="236" text-anchor="middle" class="node-sub">教學・管理與創意</text>
+            </g>
+            <g class="map-node" data-building="library" tabindex="0">
+              <rect x="228" y="98" width="144" height="58" rx="10" class="node-box" />
+              <text x="300" y="122" text-anchor="middle" class="node-label">圖書資訊處</text>
+              <text x="300" y="140" text-anchor="middle" class="node-sub">圖書館・自修・Wi-Fi</text>
+            </g>
+            <g class="map-node" data-building="engineering" tabindex="0">
+              <rect x="42" y="76" width="146" height="66" rx="10" class="node-box" />
+              <text x="115" y="103" text-anchor="middle" class="node-label">工程實習大樓</text>
+              <text x="115" y="122" text-anchor="middle" class="node-sub">機械・電機・電子・資網</text>
+            </g>
+            <g class="map-node" data-building="dorm" tabindex="0">
+              <rect x="428" y="196" width="136" height="58" rx="10" class="node-box" />
+              <text x="496" y="220" text-anchor="middle" class="node-label">學生宿舍（霽月樓）</text>
+              <text x="496" y="238" text-anchor="middle" class="node-sub">宿舍辦公室・交誼廳</text>
+            </g>
+            <g class="map-node" data-building="activity" tabindex="0">
+              <rect x="434" y="45" width="124" height="52" rx="10" class="node-box transparent" />
+              <text x="496" y="67" text-anchor="middle" class="node-label">活動中心與運動場</text>
+              <text x="496" y="84" text-anchor="middle" class="node-sub">社團・體育課程</text>
+            </g>
+          </svg>
+        </div>
+
+        <div class="map-detail-panel" id="mapDetailPanel">
+          <!-- JS 動態填入建築詳情 -->
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 彈窗：修平學期行事曆與日程倒數 -->
+  <div class="modal-overlay" id="calendarModal" hidden role="dialog" aria-modal="true" aria-labelledby="calendarModalTitle">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <div>
+          <h3 id="calendarModalTitle">修平科技大學・學期重要日程與倒數</h3>
+          <p class="modal-sub">依據目前日期自動計算倒數天數（示範日程，實際起訖請以教務處最新公告為準）</p>
+        </div>
+        <button class="icon-btn" data-close-modal="calendarModal" aria-label="關閉視窗">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="cal-filter-row" id="calendarFilters">
+          <button class="cat-tab active" data-cal-filter="all">全部日程</button>
+          <button class="cat-tab" data-cal-filter="academic">教務選課</button>
+          <button class="cat-tab" data-cal-filter="student">學務與學貸</button>
+          <button class="cat-tab" data-cal-filter="campus">校園活動與假期</button>
+        </div>
+        <div class="calendar-list" id="calendarList">
+          <!-- JS 動態生成 -->
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 彈窗：校內 RAG 知識庫管理 -->
+  <div class="modal-overlay" id="kbModal" hidden role="dialog" aria-modal="true" aria-labelledby="kbModalTitle">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <div>
+          <h3 id="kbModalTitle">校內規章 RAG 知識庫管理</h3>
+          <p class="modal-sub" id="kbStatusSummary">檢視後端已索引文件，或上傳新的 .md / .txt / .pdf 規章供 AI 即時檢索。</p>
+        </div>
+        <button class="icon-btn" data-close-modal="kbModal" aria-label="關閉視窗">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="kb-toolbar">
+          <input type="file" id="kbFileInput" accept=".md,.txt,.pdf" hidden />
+          <button type="button" class="btn-primary" id="kbUploadBtn">＋ 上傳校內文件 (.md / .txt / .pdf)</button>
+          <button type="button" class="btn-secondary" id="kbReindexBtn">↻ 重新建立索引</button>
+        </div>
+        <div class="kb-notice" id="kbOfflineNotice" hidden>
+          目前為純靜態瀏覽模式，尚未連線至 Node.js 後端伺服器。請於專案目錄執行 <code>npm start</code> 後開啟 <code>http://localhost:3000</code>，即可啟用後端安全金鑰代理與校內文件 RAG 即時管理。
+        </div>
+        <div class="kb-doc-list" id="kbDocList">
+          <!-- JS 動態生成 -->
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- 彈窗：處室分機速查 -->

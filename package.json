@@ -1,0 +1,20 @@
+{
+  "name": "hust-campus-ai",
+  "version": "2.0.0",
+  "description": "修平科技大學校園 AI 問答系統（含後端安全代理、校內規章 RAG 檢索、互動校園地圖與行事曆）",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node --test tests/*.test.js"
+  },
+  "keywords": [
+    "hust",
+    "campus-ai",
+    "rag",
+    "gemini"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "pdf-parse": "^1.1.1"
+  }
+}
