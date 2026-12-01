@@ -11,7 +11,10 @@
 
 ## 使用方式
 
-直接以瀏覽器開啟 `index.html` 即可操作。
+1. 複製 `config.local.example.js` 為 `config.local.js`，填入你的 Google AI API Key（或直接開啟網頁後於左側 **「AI 引擎與設定」** 貼上金鑰）。
+2. 直接以瀏覽器開啟 `index.html` 即可體驗 **Google AI（Gemini）多輪對話與圖片／PDF／純文字檔解析**。
+
+> 注意：`config.local.js` 已加入 `.gitignore`，不會被提交到公開 Git 倉庫。
 
 ## 後端 API 串接格式（預留）
 

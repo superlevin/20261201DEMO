@@ -9,10 +9,11 @@ desktop.ini
 *.swp
 *.swo
 
-# 環境變數與金鑰（未來串接後端 API 用）
+# 環境變數與金鑰（避免 API Key 外洩至 GitHub）
 .env
 .env.local
 .env.*.local
+config.local.js
 
 # 套件與建置產物（未來擴充後端／前端工具用）
 node_modules/

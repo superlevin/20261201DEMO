@@ -3,7 +3,8 @@
  */
 
 (() => {
-  const { ROLES, RECOMMENDED_PROMPTS, DIRECTORY, searchLocalKB } = window.HUST_DATA;
+  const { ROLES, RECOMMENDED_PROMPTS, DIRECTORY, searchLocalKB, buildSystemPrompt } = window.HUST_DATA;
+  const LOCAL_CONFIG = window.HUST_LOCAL_CONFIG || {};
 
   const STORAGE_KEYS = {
     CHATS: "hust_ai_chats_v1",
@@ -22,7 +23,9 @@
     isGenerating: false,
     streamAbortToken: 0,
     settings: {
-      mode: "local", // "local" | "api"
+      mode: LOCAL_CONFIG.mode || (LOCAL_CONFIG.geminiApiKey ? "gemini" : "local"), // "gemini" | "local" | "api"
+      geminiModel: LOCAL_CONFIG.geminiModel || "gemini-flash-latest",
+      geminiApiKey: LOCAL_CONFIG.geminiApiKey || "",
       apiEndpoint: "",
       streamEffect: true
     }
@@ -70,6 +73,10 @@
     openSettingsBtn: document.getElementById("openSettingsBtn"),
     settingsModal: document.getElementById("settingsModal"),
     engineModeSelect: document.getElementById("engineModeSelect"),
+    geminiModelGroup: document.getElementById("geminiModelGroup"),
+    geminiModelSelect: document.getElementById("geminiModelSelect"),
+    geminiKeyGroup: document.getElementById("geminiKeyGroup"),
+    geminiApiKeyInput: document.getElementById("geminiApiKeyInput"),
     apiEndpointGroup: document.getElementById("apiEndpointGroup"),
     apiEndpointInput: document.getElementById("apiEndpointInput"),
     streamEffectToggle: document.getElementById("streamEffectToggle"),
@@ -105,6 +112,13 @@
       }
       const savedSettings = JSON.parse(localStorage.getItem(STORAGE_KEYS.SETTINGS) || "{}");
       state.settings = { ...state.settings, ...savedSettings };
+      // 若本機 config.local.js 提供了金鑰而使用者尚未在瀏覽器另行設定，優先套用本機金鑰
+      if (!state.settings.geminiApiKey && LOCAL_CONFIG.geminiApiKey) {
+        state.settings.geminiApiKey = LOCAL_CONFIG.geminiApiKey;
+        if (!savedSettings.mode) {
+          state.settings.mode = LOCAL_CONFIG.mode || "gemini";
+        }
+      }
     } catch {
       // 忽略損壞的本地紀錄
     }
@@ -261,22 +275,38 @@
     });
 
     // 彈窗：AI 引擎設定
+    function syncSettingsModalVisibility(mode) {
+      el.geminiModelGroup.hidden = mode !== "gemini";
+      el.geminiKeyGroup.hidden = mode !== "gemini";
+      el.apiEndpointGroup.hidden = mode !== "api";
+    }
+
     el.openSettingsBtn.addEventListener("click", () => {
       toggleSidebar(false);
       el.engineModeSelect.value = state.settings.mode;
-      el.apiEndpointInput.value = state.settings.apiEndpoint;
+      el.geminiModelSelect.value = state.settings.geminiModel || "gemini-flash-latest";
+      el.geminiApiKeyInput.value = state.settings.geminiApiKey || "";
+      el.apiEndpointInput.value = state.settings.apiEndpoint || "";
       el.streamEffectToggle.checked = state.settings.streamEffect;
-      el.apiEndpointGroup.hidden = state.settings.mode !== "api";
+      syncSettingsModalVisibility(state.settings.mode);
       openModal(el.settingsModal);
     });
 
     el.engineModeSelect.addEventListener("change", () => {
-      el.apiEndpointGroup.hidden = el.engineModeSelect.value !== "api";
+      syncSettingsModalVisibility(el.engineModeSelect.value);
     });
 
     el.saveSettingsBtn.addEventListener("click", () => {
       const mode = el.engineModeSelect.value;
+      const geminiModel = el.geminiModelSelect.value;
+      const geminiApiKey = el.geminiApiKeyInput.value.trim();
       const endpoint = el.apiEndpointInput.value.trim();
+
+      if (mode === "gemini" && !geminiApiKey) {
+        showToast("請輸入 Google AI API Key");
+        el.geminiApiKeyInput.focus();
+        return;
+      }
       if (mode === "api" && !endpoint) {
         showToast("請輸入有效的後端 API Endpoint");
         el.apiEndpointInput.focus();
@@ -284,6 +314,8 @@
       }
       state.settings = {
         mode,
+        geminiModel,
+        geminiApiKey,
         apiEndpoint: endpoint,
         streamEffect: el.streamEffectToggle.checked
       };
@@ -333,8 +365,13 @@
   }
 
   function applySettingsUI() {
-    el.engineStatusText.textContent =
-      state.settings.mode === "api" ? "自訂 API 串接模式" : "雛型知識庫模式";
+    if (state.settings.mode === "gemini") {
+      el.engineStatusText.textContent = `Google AI (${state.settings.geminiModel || "gemini-flash-latest"})`;
+    } else if (state.settings.mode === "api") {
+      el.engineStatusText.textContent = "自訂 API 串接模式";
+    } else {
+      el.engineStatusText.textContent = "離線校園知識庫";
+    }
   }
 
   function toggleSidebar(open) {
@@ -605,6 +642,10 @@
   }
 
   async function fetchAIResponse(question, history, attachments = []) {
+    if (state.settings.mode === "gemini") {
+      return callGeminiAPI(question, history, attachments);
+    }
+
     if (state.settings.mode === "api" && state.settings.apiEndpoint) {
       const res = await fetch(state.settings.apiEndpoint, {
         method: "POST",
@@ -617,7 +658,7 @@
             type: f.type,
             size: f.size,
             textContent: f.textContent || null,
-            dataUrl: f.previewUrl || null
+            dataUrl: f.previewUrl || f.base64DataUrl || null
           })),
           history: history.slice(-6).map((m) => ({ role: m.sender, content: m.text }))
         })
@@ -636,6 +677,109 @@
     // 內建知識庫模式：模擬短暫檢索延遲
     await sleep(420);
     return searchLocalKB(question, state.role, attachments);
+  }
+
+  /**
+   * 呼叫 Google AI (Gemini) generateContent API（支援多輪對話、圖片、PDF 與純文字檔）
+   */
+  async function callGeminiAPI(question, history, attachments = []) {
+    const apiKey = (state.settings.geminiApiKey || "").trim();
+    const model = state.settings.geminiModel || "gemini-flash-latest";
+    if (!apiKey) {
+      throw new Error("尚未設定 Google AI API Key，請點左側「AI 引擎與設定」填入。");
+    }
+
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+
+    // 整理近期多輪歷史對話（排除剛剛新增的最後一則 user 訊息，由下方多模態組裝）
+    const priorMessages = history.slice(0, -1).slice(-8);
+    const contents = [];
+    for (const msg of priorMessages) {
+      if (!msg.text) continue;
+      contents.push({
+        role: msg.sender === "ai" ? "model" : "user",
+        parts: [{ text: msg.text }]
+      });
+    }
+
+    // 組裝本次提問的文字與多模態附件 parts
+    const currentParts = [];
+    const promptText =
+      question || "請幫我分析與摘要我上傳的檔案內容，並說明與修平科技大學校園事務相關的重點。";
+    currentParts.push({ text: promptText });
+
+    for (const file of attachments) {
+      if (file.textContent) {
+        currentParts.push({
+          text: `\n\n【使用者上傳文字檔：${file.name}】\n${file.textContent}`
+        });
+      } else if ((file.isImage || file.isPdf) && (file.previewUrl || file.base64DataUrl)) {
+        const dataUrl = file.previewUrl || file.base64DataUrl;
+        const commaIdx = dataUrl.indexOf(",");
+        if (commaIdx !== -1) {
+          const base64Data = dataUrl.slice(commaIdx + 1);
+          const mimeType = file.isPdf ? "application/pdf" : file.type || "image/png";
+          currentParts.push({
+            inline_data: {
+              mime_type: mimeType,
+              data: base64Data
+            }
+          });
+        }
+      } else {
+        currentParts.push({
+          text: `\n\n【使用者附加檔案：${file.name}（${file.sizeLabel}），此格式尚未轉為純文字，請提醒使用者若需分析內容可轉存為 PDF、純文字或截圖上傳。】`
+        });
+      }
+    }
+
+    contents.push({
+      role: "user",
+      parts: currentParts
+    });
+
+    const payload = {
+      system_instruction: {
+        parts: [{ text: buildSystemPrompt(state.role) }]
+      },
+      contents
+    };
+
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-goog-api-key": apiKey
+      },
+      body: JSON.stringify(payload)
+    });
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const detail = data?.error?.message || `HTTP ${res.status}`;
+      throw new Error(detail);
+    }
+
+    const answerParts = data?.candidates?.[0]?.content?.parts || [];
+    const answerText = answerParts
+      .map((p) => p.text || "")
+      .join("")
+      .trim();
+
+    if (!answerText) {
+      throw new Error("Google AI 未回傳可顯示的文字內容（可能觸發安全過濾）。");
+    }
+
+    const sources = [`Google AI (${model})`, "修平校園知識提示"];
+    if (attachments.length > 0) {
+      sources.unshift(`已解析 ${attachments.length} 個上傳檔案`);
+    }
+
+    return {
+      answer: answerText,
+      sources,
+      followUps: []
+    };
   }
 
   async function renderStreamingAIMessage(aiMsg, token) {
@@ -896,6 +1040,15 @@
         continue;
       }
 
+      // Markdown 標題 (# / ## / ###)
+      if (/^#{1,4}\s+/.test(line)) {
+        const level = line.match(/^(#{1,4})/)[1].length;
+        const tag = level <= 2 ? "h3" : "h4";
+        html.push(`<${tag}>${formatInline(line.replace(/^#{1,4}\s+/, ""))}</${tag}>`);
+        i++;
+        continue;
+      }
+
       // Markdown 表格
       if (line.startsWith("|") && i + 1 < lines.length && /^\|[\s\-:|]+\|$/.test(lines[i + 1].trim())) {
         const headers = line.slice(1, -1).split("|").map((c) => c.trim());
@@ -1018,6 +1171,7 @@
 
       const ext = (file.name.split(".").pop() || "FILE").toUpperCase().slice(0, 4);
       const isImage = file.type.startsWith("image/");
+      const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
       const isText =
         file.type.startsWith("text/") ||
         /\.(txt|md|csv|json)$/i.test(file.name);
@@ -1030,12 +1184,16 @@
         type: file.type || "application/octet-stream",
         ext,
         isImage,
+        isPdf,
         previewUrl: null,
+        base64DataUrl: null,
         textContent: null
       };
 
       if (isImage) {
         entry.previewUrl = await readFileAsDataURL(file).catch(() => null);
+      } else if (isPdf) {
+        entry.base64DataUrl = await readFileAsDataURL(file).catch(() => null);
       } else if (isText) {
         entry.textContent = await readFileAsText(file).catch(() => null);
       }
